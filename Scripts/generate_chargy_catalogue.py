@@ -9,7 +9,20 @@ import time
 import urllib.request
 
 
+class CatalogueCountChanged(ValueError):
+    pass
+
+
 def collect():
+    try:
+        return collect_once()
+    except CatalogueCountChanged as error:
+        print(f'char.gy: {error}. Restarting from offset 0 in 60 seconds.', flush=True)
+        time.sleep(60)
+    return collect_once()
+
+
+def collect_once():
     rows = []
     total = None
     seen = set()
@@ -22,7 +35,7 @@ def collect():
         if page.get('status_code') != 1000 or not isinstance(page.get('data'), list):
             raise ValueError('Unsuccessful OCPI page')
         if total is not None and total != expected:
-            raise ValueError('Catalogue count changed during collection; keep previous file')
+            raise CatalogueCountChanged(f'Catalogue count changed from {total} to {expected}')
         total = expected
         for row in page['data']:
             identity = (row.get('country_code'), row.get('party_id'), row.get('id'))

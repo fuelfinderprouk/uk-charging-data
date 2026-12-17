@@ -25,9 +25,19 @@ class CollectorTests(unittest.TestCase):
             self.assertEqual(len(chargy.collect()), 2)
             self.assertIn('offset=1', request.call_args_list[-1].args[0].full_url)
 
-    def testDuplicateAndChangingTotalsAreRejected(self):
+    def testChangedCountRestartsWithFreshRows(self):
         row = {'id': 'a', 'country_code': 'GB', 'party_id': 'CGY'}
-        for pages in [[Response([row], 2), Response([row], 2)], [Response([row], 2), Response([], 3)]]:
+        fresh = dict(row, name='updated')
+        pages = [Response([row], 2), Response([], 1), Response([fresh], 1)]
+        with patch.object(chargy.urllib.request, 'urlopen', side_effect=pages) as request, patch.object(chargy.time, 'sleep') as sleep:
+            self.assertEqual(chargy.collect(), [fresh])
+            self.assertTrue(request.call_args_list[-1].args[0].full_url.endswith('offset=0'))
+            sleep.assert_called_with(60)
+
+    def testDuplicateFailsImmediatelyAndCountChangeRetriesOnlyOnce(self):
+        row = {'id': 'a', 'country_code': 'GB', 'party_id': 'CGY'}
+        for pages in [[Response([row], 2), Response([row], 2)], [Response([row], 2), Response([], 3),
+                                                          Response([row], 3), Response([], 4)]]:
             with patch.object(chargy.urllib.request, 'urlopen', side_effect=pages), patch.object(chargy.time, 'sleep'):
                 with self.assertRaises(ValueError):
                     chargy.collect()
